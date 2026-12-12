@@ -992,6 +992,12 @@ function closeInspectorDrawer() {
     renderCityMarkersLayer();
     renderCityList();
   }
+
+  // Kembalikan kamera peta ke tampilan penuh Provinsi Papua
+  if (map) {
+    map.flyTo(PAPUA_CENTER, PAPUA_ZOOM, { duration: 0.65 });
+  }
+
   syncFloatingLayoutPositions();
 }
 
