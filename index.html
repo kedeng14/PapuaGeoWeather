@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="id" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>PapuaGeoWeather — WebGIS Cuaca Real-Time &amp; Early Warning Provinsi Papua</title>
+
+  <!-- Favicon SVG Inline (Tema Pacific Teal & Emerald Papua) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230d9488'/%3E%3Cstop offset='100%25' stop-color='%230284c7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='%23ffffff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17.5 16H9a6 6 0 1 1 5.75-7.7h1.75a3.8 3.8 0 1 1 0 7.7Z'/%3E%3Cpath d='M4 20c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 4 0'/%3E%3C/g%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#0d9488" />
+  <meta name="description" content="WebGIS pemantauan cuaca real-time, drill-down tingkat Distrik, dan peringatan dini kebencanaan khusus 9 Kabupaten/Kota Provinsi Papua (WIT)." />
+
+  <!-- Google Fonts: Plus Jakarta Sans (UI) & JetBrains Mono (Koordinat & Metrik) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          boxShadow: {
+            'float': '0 10px 30px -6px rgba(15, 23, 42, 0.14), 0 4px 12px -4px rgba(15, 23, 42, 0.06)',
+            'float-dark': '0 14px 36px -4px rgba(0, 0, 0, 0.6), 0 4px 14px -2px rgba(0, 0, 0, 0.4)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet.js CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+  <!-- Stylesheet Lokal (Path Relatif untuk GitHub Pages) -->
+  <link rel="stylesheet" href="./style.css" />
+
+  <!-- Pustaka Eksternal: Lucide Icons, Chart.js, TopoJSON Client -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3/dist/topojson-client.min.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-teal-500/20">
+
+  <!-- ==================== FULL-VIEWPORT MAP CANVAS ==================== -->
+  <main id="map" aria-label="Peta interaktif cuaca dan peringatan dini Provinsi Papua" class="fixed inset-0 w-full h-full"></main>
+
+  <!-- ==================== TOP FLOATING NAVIGATION BAR ==================== -->
+  <header id="mainHeader" class="fixed top-3 left-3 right-3 z-[500] pointer-events-none flex flex-wrap items-center justify-between gap-2">
+    <!-- Brand & Sidebar Toggle -->
+    <div class="pointer-events-auto flex items-center gap-2.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/85 dark:border-slate-700/75 rounded-2xl px-3 py-2 shadow-float dark:shadow-float-dark">
+      <button id="btnToggleLeftPanel" type="button" aria-label="Buka atau tutup panel kontrol" aria-expanded="true" aria-controls="leftPanel"
+        class="touch-target p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="panel-left" aria-hidden="true" class="w-5 h-5"></i>
+      </button>
+
+      <!-- Custom Brand SVG Logo (Pacific Teal & Emerald) -->
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-sky-600 flex items-center justify-center text-white shadow-sm shrink-0" aria-hidden="true">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 16H9a6 6 0 1 1 5.75-7.7h1.75a3.8 3.8 0 1 1 0 7.7Z"/>
+          <path d="M4 20c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 4 0"/>
+        </svg>
+      </div>
+
+      <div class="pr-1">
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white leading-none">PapuaGeoWeather</h1>
+          <span id="liveHeaderBadge" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true"></span>
+            Memuat Live...
+          </span>
+        </div>
+        <p id="headerTimestamp" class="hidden sm:block text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-none">9 Kab/Kota Prov. Papua • 100% Data Real-Time (WIT)</p>
+      </div>
+    </div>
+
+    <!-- Forecast Time Horizon Switcher (Desktop — Real Hourly Open-Meteo WIT) -->
+    <nav aria-label="Pilih jangka waktu prakiraan cuaca" class="pointer-events-auto hidden xl:flex items-center gap-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/85 dark:border-slate-700/75 rounded-2xl p-1.5 shadow-float dark:shadow-float-dark">
+      <span class="px-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+        <i data-lucide="clock" aria-hidden="true" class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400"></i>
+        Prakiraan (WIT):
+      </span>
+      <button type="button" data-horizon="0" aria-pressed="true" class="horizon-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer bg-teal-600 text-white shadow-sm">Saat Ini</button>
+      <button type="button" data-horizon="3" aria-pressed="false" class="horizon-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+3 Jam</button>
+      <button type="button" data-horizon="6" aria-pressed="false" class="horizon-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+6 Jam</button>
+      <button type="button" data-horizon="12" aria-pressed="false" class="horizon-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+12 Jam</button>
+      <button type="button" data-horizon="24" aria-pressed="false" class="horizon-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+24 Jam</button>
+    </nav>
+
+    <!-- Right Action Controls -->
+    <div class="pointer-events-auto flex items-center gap-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/85 dark:border-slate-700/75 rounded-2xl p-1.5 shadow-float dark:shadow-float-dark">
+      <!-- Auto-Sync Countdown & Settings Trigger (Mode Hemat) -->
+      <button id="btnAutoSyncMenu" type="button" aria-label="Pengaturan Auto-Sync Real-Time dan Notifikasi" aria-expanded="false" aria-controls="autoSyncPopover" title="Pengaturan Auto-Sync Real-Time, Mode Hemat &amp; Notifikasi"
+        class="touch-target flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition cursor-pointer">
+        <span id="autoSyncDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+        <span class="hidden lg:inline">Auto</span>
+        <span id="autoSyncCountdown" class="font-mono text-[11px] font-bold tabular-nums">02:00</span>
+      </button>
+
+      <!-- Quick Sound Alert Mute / Unmute Toggle -->
+      <button id="btnQuickSoundToggle" type="button" aria-label="Aktifkan atau bisukan suara peringatan dini" aria-pressed="false" title="Suara Peringatan: Dibisukan (Klik untuk Aktifkan)"
+        class="touch-target p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i id="iconSoundOff" data-lucide="volume-x" aria-hidden="true" class="w-4 h-4 block"></i>
+        <i id="iconSoundOn" data-lucide="volume-2" aria-hidden="true" class="w-4 h-4 hidden text-amber-600 dark:text-amber-400"></i>
+      </button>
+
+      <!-- Manual Refresh All -->
+      <button id="btnSyncAll" type="button" aria-label="Segarkan seluruh data cuaca dan peringatan" title="Muat ulang seluruh data real-time (Open-Meteo, BMKG, USGS, GDACS)"
+        class="touch-target flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i id="syncIcon" data-lucide="refresh-cw" aria-hidden="true" class="w-4 h-4 text-teal-600 dark:text-teal-400"></i>
+        <span class="hidden sm:inline" id="syncLabel">Segarkan</span>
+      </button>
+
+      <div class="w-px h-5 bg-slate-200 dark:bg-slate-700" aria-hidden="true"></div>
+
+      <!-- Dashboard Grafik Toggle -->
+      <button id="btnToggleDashboard" type="button" aria-label="Buka atau tutup dashboard grafik analitik" aria-expanded="false" aria-controls="dashboardDrawer"
+        class="touch-target flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-200/80 dark:border-teal-500/30 hover:bg-teal-100 dark:hover:bg-teal-500/25 transition cursor-pointer">
+        <i data-lucide="bar-chart-3" aria-hidden="true" class="w-4 h-4"></i>
+        <span class="hidden md:inline">Dashboard Grafik</span>
+      </button>
+
+      <!-- Light / Dark Mode Toggle -->
+      <button id="btnThemeToggle" type="button" aria-label="Ganti tema terang atau gelap" title="Ganti Mode Terang / Gelap"
+        class="touch-target p-2 rounded-xl text-slate-700 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="sun" aria-hidden="true" class="w-4 h-4 hidden dark:block"></i>
+        <i data-lucide="moon" aria-hidden="true" class="w-4 h-4 block dark:hidden"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== AUTO-SYNC & NOTIFICATION SETTINGS POPOVER ==================== -->
+  <div id="autoSyncPopover" role="dialog" aria-label="Pengaturan Auto-Sync Real-Time" style="top: var(--ui-top-offset, 74px);"
+    class="hidden fixed right-3 z-[540] w-[calc(100vw-24px)] sm:w-80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-4 shadow-float dark:shadow-float-dark space-y-3.5">
+    <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80 dark:border-slate-800">
+      <div class="flex items-center gap-2">
+        <span class="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center" aria-hidden="true">
+          <i data-lucide="activity" class="w-4 h-4"></i>
+        </span>
+        <div>
+          <h2 class="text-xs font-bold text-slate-900 dark:text-white leading-tight">Auto-Sync Real-Time</h2>
+          <p id="autoSyncModeDesc" class="text-[11px] text-slate-600 dark:text-slate-300">Mode Hemat • Jeda otomatis saat pindah tab</p>
+        </div>
+      </div>
+      <button id="btnCloseAutoSyncPopover" type="button" aria-label="Tutup pengaturan Auto-Sync"
+        class="touch-target p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:hover:bg-rose-950/60 dark:hover:text-rose-300 dark:hover:border-rose-800 transition cursor-pointer">
+        <i data-lucide="x" aria-hidden="true" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+
+    <!-- Dual-Interval Countdown Cards -->
+    <div class="grid grid-cols-2 gap-2">
+      <div class="p-2.5 rounded-xl bg-rose-50/80 dark:bg-rose-950/35 border border-rose-200/70 dark:border-rose-800/50">
+        <p class="text-[10px] font-semibold text-rose-800 dark:text-rose-300 uppercase tracking-wider">Bencana Berikutnya</p>
+        <p id="popoverNextDisaster" class="font-mono text-sm font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">02:00</p>
+        <p id="popoverLastDisaster" class="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5">Terakhir: --:--</p>
+      </div>
+      <div class="p-2.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/35 border border-teal-200/70 dark:border-teal-800/50">
+        <p class="text-[10px] font-semibold text-teal-800 dark:text-teal-300 uppercase tracking-wider">Cuaca Berikutnya</p>
+        <p id="popoverNextWeather" class="font-mono text-sm font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">15:00</p>
+        <p id="popoverLastWeather" class="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5">Terakhir: --:--</p>
+      </div>
+    </div>
+
+    <!-- Auto-Sync Toggle & Intervals -->
+    <div class="space-y-2.5">
+      <label class="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+        <span>Aktifkan Pembaruan Otomatis</span>
+        <input id="toggleAutoSyncEnabled" type="checkbox" checked class="accent-teal-600 w-4 h-4 rounded cursor-pointer" />
+      </label>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label for="selectDisasterInterval" class="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Interval Bencana</label>
+          <select id="selectDisasterInterval"
+            class="w-full text-xs font-semibold rounded-xl px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 cursor-pointer">
+            <option value="2" selected>Tiap 2 menit</option>
+            <option value="3">Tiap 3 menit</option>
+            <option value="5">Tiap 5 menit</option>
+          </select>
+        </div>
+        <div>
+          <label for="selectWeatherInterval" class="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Interval Cuaca</label>
+          <select id="selectWeatherInterval"
+            class="w-full text-xs font-semibold rounded-xl px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 cursor-pointer">
+            <option value="10">Tiap 10 menit</option>
+            <option value="15" selected>Tiap 15 menit</option>
+            <option value="30">Tiap 30 menit</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 flex items-start gap-2">
+        <i data-lucide="leaf" aria-hidden="true" class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"></i>
+        <p class="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+          <strong>Mode Hemat Aktif:</strong> Penarikan API otomatis dijeda saat tab tidak dilihat, lalu langsung disegarkan instan saat Anda kembali.
+        </p>
+      </div>
+    </div>
+
+    <!-- Desktop Notification & Gentle Sound Alert -->
+    <div class="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
+      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Peringatan Kejadian Baru (Smart Diff)</p>
+
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-xs font-semibold text-slate-800 dark:text-slate-200">Notifikasi Desktop Browser</p>
+          <p id="desktopNotifStatus" class="text-[10px] text-slate-600 dark:text-slate-300">Nonaktif • Klik untuk izinkan</p>
+        </div>
+        <button id="btnToggleDesktopNotif" type="button" aria-pressed="false"
+          class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-teal-50 dark:hover:bg-teal-500/20 hover:text-teal-700 dark:hover:text-teal-300 transition cursor-pointer shrink-0">
+          Aktifkan
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-xs font-semibold text-slate-800 dark:text-slate-200">Suara Peringatan Lembut</p>
+          <p id="soundAlertStatus" class="text-[10px] text-slate-600 dark:text-slate-300">Dibisukan (Mute) agar tidak mengagetkan</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnTestSound" type="button" aria-label="Tes bunyi peringatan lembut" title="Dengarkan contoh bunyi peringatan lembut"
+            class="px-2 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer">
+            Tes
+          </button>
+          <button id="btnPopoverSoundToggle" type="button" aria-pressed="false"
+            class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-amber-50 dark:hover:bg-amber-500/20 hover:text-amber-800 dark:hover:text-amber-300 transition cursor-pointer">
+            Aktifkan
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== FLOATING EARLY WARNING BANNER (PROV. PAPUA ≤24 JAM) ==================== -->
+  <div id="earlyWarningWrapper" role="region" aria-label="Peringatan Dini Provinsi Papua" aria-live="polite" style="top: var(--ui-top-offset, 74px);"
+    class="fixed left-3 right-3 sm:left-[404px] sm:right-3 z-[470] pointer-events-none flex justify-center transition-all duration-300"></div>
+
+  <!-- ==================== LEFT FLOATING SIDEBAR (2 TAB: 9 WILAYAH & PERINGATAN) ==================== -->
+  <aside id="leftPanel" aria-label="Panel Kontrol Cuaca dan Peringatan Provinsi Papua" style="top: var(--ui-top-offset, 74px);"
+    class="fixed bottom-3 left-3 z-[450] w-[calc(100vw-24px)] sm:w-[380px] flex flex-col bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/75 rounded-2xl shadow-float dark:shadow-float-dark drawer-enter">
+
+    <!-- Mobile / Tablet Forecast Horizon Bar -->
+    <div class="flex xl:hidden items-center justify-between gap-1.5 px-3 pt-3 pb-2 border-b border-slate-200/70 dark:border-slate-800">
+      <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Prakiraan:</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" data-horizon="0" aria-pressed="true" class="horizon-btn-mobile touch-chip px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer bg-teal-600 text-white shadow-sm">Kini</button>
+        <button type="button" data-horizon="3" aria-pressed="false" class="horizon-btn-mobile touch-chip px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+3j</button>
+        <button type="button" data-horizon="6" aria-pressed="false" class="horizon-btn-mobile touch-chip px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+6j</button>
+        <button type="button" data-horizon="12" aria-pressed="false" class="horizon-btn-mobile touch-chip px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+12j</button>
+        <button type="button" data-horizon="24" aria-pressed="false" class="horizon-btn-mobile touch-chip px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">+24j</button>
+      </div>
+    </div>
+
+    <!-- Segmented Navigation Tabs (2 Tab Bersih — Rute ETA Dihapus) -->
+    <div class="p-3 pb-2">
+      <div role="tablist" aria-label="Navigasi Panel Utama" class="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl">
+        <button id="tabBtnWilayah" data-tab="wilayah" type="button" role="tab" aria-selected="true" aria-controls="tabContentWilayah"
+          class="tab-btn touch-chip flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-sm">
+          <i data-lucide="cloud-sun" aria-hidden="true" class="w-4 h-4"></i>
+          <span>9 Wilayah</span>
+        </button>
+        <button id="tabBtnBencana" data-tab="bencana" type="button" role="tab" aria-selected="false" aria-controls="tabContentBencana"
+          class="tab-btn touch-chip flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white relative">
+          <i data-lucide="shield-alert" aria-hidden="true" class="w-4 h-4"></i>
+          <span>Peringatan</span>
+          <span id="badgeDisasterCount" class="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white leading-none tabular-nums">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 1: CUACA 9 KABUPATEN/KOTA PROVINSI PAPUA ==================== -->
+    <section id="tabContentWilayah" role="tabpanel" aria-labelledby="tabBtnWilayah" class="flex-1 flex flex-col min-h-0 px-3 pb-3">
+      <!-- KPI Strip (Fixed Height untuk CLS < 0.1) -->
+      <div class="grid grid-cols-3 gap-2 mb-3">
+        <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/75 dark:border-slate-700/60 min-h-[60px]">
+          <p class="text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Rata2 Suhu</p>
+          <p id="kpiAvgTemp" class="text-base font-bold font-mono text-slate-900 dark:text-white mt-0.5 tabular-nums">--°C</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200/75 dark:border-teal-800/50 min-h-[60px]">
+          <p class="text-[10px] font-semibold text-teal-800 dark:text-teal-300 uppercase tracking-wider">Wil. Hujan</p>
+          <p id="kpiRainCount" class="text-base font-bold font-mono text-teal-800 dark:text-teal-300 mt-0.5 tabular-nums">-- / 9</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-rose-50/80 dark:bg-rose-950/40 border border-rose-200/75 dark:border-rose-800/50 min-h-[60px]">
+          <p class="text-[10px] font-semibold text-rose-800 dark:text-rose-300 uppercase tracking-wider">Alert ≤24j</p>
+          <p id="kpiAlertCount" class="text-base font-bold font-mono text-rose-800 dark:text-rose-300 mt-0.5 tabular-nums">0 Aktif</p>
+        </div>
+      </div>
+
+      <!-- Search Input dengan Tombol Clear Cepat -->
+      <div class="relative mb-2.5">
+        <label for="searchCityInput" class="sr-only">Cari 9 kabupaten atau kota di Provinsi Papua</label>
+        <i data-lucide="search" aria-hidden="true" class="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="searchCityInput" type="text" placeholder="Cari kab/kota atau wilayah adat Papua..."
+          class="w-full pl-9 pr-9 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 transition" />
+        <button id="btnClearSearch" type="button" aria-label="Hapus kata kunci pencarian"
+          class="hidden absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700 transition cursor-pointer">
+          <i data-lucide="x" aria-hidden="true" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+
+      <!-- Filter Wilayah Adat (Mamta / Tabi & Saireri) -->
+      <div class="grid grid-cols-3 gap-1.5 p-1 mb-2 rounded-xl bg-slate-100/90 dark:bg-slate-800/85">
+        <button type="button" data-rfilter="all" aria-pressed="true" class="rfilter-chip py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-700 text-teal-800 dark:text-teal-300 shadow-sm cursor-pointer transition">Semua (9)</button>
+        <button type="button" data-rfilter="Mamta / Tabi" aria-pressed="false" class="rfilter-chip py-1.5 px-2 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition">Mamta / Tabi</button>
+        <button type="button" data-rfilter="Saireri" aria-pressed="false" class="rfilter-chip py-1.5 px-2 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition">Saireri</button>
+      </div>
+
+      <!-- Weather Condition Filter Chips -->
+      <div class="flex items-center gap-2 overflow-x-auto pb-2 mb-1 thin-scroll">
+        <button type="button" data-wfilter="all" aria-pressed="true" class="wfilter-chip touch-chip shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 text-white dark:bg-teal-500 dark:text-slate-950 cursor-pointer transition">Semua</button>
+        <button type="button" data-wfilter="clear" aria-pressed="false" class="wfilter-chip touch-chip shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition">Cerah</button>
+        <button type="button" data-wfilter="cloudy" aria-pressed="false" class="wfilter-chip touch-chip shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition">Berawan</button>
+        <button type="button" data-wfilter="rain" aria-pressed="false" class="wfilter-chip touch-chip shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition">Hujan</button>
+        <button type="button" data-wfilter="storm" aria-pressed="false" class="wfilter-chip touch-chip shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition">Lebat/Petir</button>
+      </div>
+
+      <!-- Scrollable List of 9 Papua Cities / Regencies -->
+      <div id="cityListContainer" class="flex-1 overflow-y-auto thin-scroll space-y-2 pr-1"></div>
+
+      <!-- Data Attribution -->
+      <p id="weatherSourceFooter" class="pt-2 mt-1.5 border-t border-slate-200/75 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 leading-tight">
+        Sumber Cuaca Asli: <strong>Open-Meteo</strong> (ECMWF / GFS) • Zona Waktu <strong>WIT (UTC+9)</strong>.
+      </p>
+    </section>
+
+    <!-- ==================== TAB 2: PERINGATAN & KEBENCANAAN KHUSUS PROV. PAPUA ==================== -->
+    <section id="tabContentBencana" role="tabpanel" aria-labelledby="tabBtnBencana" class="hidden flex-1 flex flex-col min-h-0 px-3 pb-3">
+      <!-- Live API Status & Scope Bar -->
+      <div class="p-2.5 mb-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1 flex-wrap">
+            <span id="statusDotBmkg" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>BMKG
+            </span>
+            <span id="statusDotUsgs" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>USGS
+            </span>
+            <span id="statusDotGdacs" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>GDACS
+            </span>
+            <span id="statusDotMeteo" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Cuaca
+            </span>
+          </div>
+          <button id="btnSyncDisasters" type="button" aria-label="Perbarui data peringatan real-time khusus Provinsi Papua" title="Perbarui data peringatan real-time khusus Provinsi Papua"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-teal-600 hover:bg-teal-700 text-white transition cursor-pointer shrink-0">
+            <i id="syncDisasterIcon" data-lucide="refresh-cw" aria-hidden="true" class="w-3 h-3"></i>
+            <span>Sync</span>
+          </button>
+        </div>
+
+        <!-- Strict Papua Radius Info -->
+        <div class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-teal-50/90 dark:bg-teal-950/40 border border-teal-200/75 dark:border-teal-800/50 text-[10px] text-teal-900 dark:text-teal-200">
+          <i data-lucide="radar" aria-hidden="true" class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0"></i>
+          <span>Filter Ketat: <strong>Prov. Papua + Teluk Cenderawasih &amp; Pasifik ±100 km</strong></span>
+        </div>
+
+        <!-- Opsi Rentang Waktu (Default 24 Jam Aktif agar Gempa Lama Tidak Muncul) -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+            <span>Rentang Kejadian Gempa/Bencana</span>
+            <span class="text-teal-700 dark:text-teal-300 font-bold">Aktif ≤ 24 Jam</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-200/75 dark:bg-slate-900/75">
+            <button type="button" data-dwindow="24" aria-pressed="true" class="dwindow-chip py-1 px-1.5 rounded-md text-[10px] font-bold bg-white dark:bg-slate-700 text-teal-800 dark:text-teal-300 shadow-sm cursor-pointer transition">24 Jam</button>
+            <button type="button" data-dwindow="72" aria-pressed="false" class="dwindow-chip py-1 px-1.5 rounded-md text-[10px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition">3 Hari</button>
+            <button type="button" data-dwindow="168" aria-pressed="false" class="dwindow-chip py-1 px-1.5 rounded-md text-[10px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition">7 Hari</button>
+          </div>
+        </div>
+
+        <!-- Source Category Filter -->
+        <div class="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-200/75 dark:bg-slate-900/75">
+          <button type="button" data-dsource="all" aria-pressed="true" class="dsource-chip py-1 px-1.5 rounded-md text-[10px] font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm cursor-pointer transition">Semua</button>
+          <button type="button" data-dsource="seismic" aria-pressed="false" class="dsource-chip py-1 px-1.5 rounded-md text-[10px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition">Gempa/Alam</button>
+          <button type="button" data-dsource="weather" aria-pressed="false" class="dsource-chip py-1 px-1.5 rounded-md text-[10px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition">Cuaca Ekstrem</button>
+        </div>
+      </div>
+
+      <!-- Severity Filter Chips -->
+      <div class="flex items-center gap-2 mb-2.5 flex-wrap">
+        <button type="button" data-dfilter="all" aria-pressed="true" class="dfilter-chip px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-transparent bg-slate-900 text-white dark:bg-teal-500 dark:text-slate-950 shadow-sm cursor-pointer transition">Semua</button>
+        <button type="button" data-dfilter="Awas" aria-pressed="false" class="dfilter-chip px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-rose-200/80 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 cursor-pointer transition">Awas</button>
+        <button type="button" data-dfilter="Siaga" aria-pressed="false" class="dfilter-chip px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-orange-200/80 dark:border-orange-800/60 bg-orange-50 dark:bg-orange-950/50 text-orange-800 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-900/60 cursor-pointer transition">Siaga</button>
+        <button type="button" data-dfilter="Waspada" aria-pressed="false" class="dfilter-chip px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-amber-200/80 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer transition">Waspada</button>
+      </div>
+
+      <!-- Real-Time Disaster Alerts List -->
+      <div id="disasterListContainer" class="flex-1 overflow-y-auto thin-scroll space-y-2 pr-1"></div>
+
+      <!-- Attribution Footer -->
+      <p class="pt-2 mt-1.5 border-t border-slate-200/75 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 leading-tight">
+        100% Real-Time: <strong>BMKG Nowcast (/91) &amp; TEWS</strong>, <strong>USGS</strong>, <strong>GDACS</strong>, &amp; <strong>Open-Meteo</strong>.
+      </p>
+    </section>
+  </aside>
+
+  <!-- ==================== RIGHT SLIDE-OVER FEATURE INSPECTOR DRAWER ==================== -->
+  <aside id="inspectorDrawer" aria-label="Panel Detail Wilayah, Distrik, dan Peringatan" style="top: var(--ui-top-offset, 74px);"
+    class="fixed bottom-3 right-3 z-[480] w-[calc(100vw-24px)] sm:w-[365px] flex flex-col bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/75 rounded-2xl shadow-float dark:shadow-float-dark translate-x-[120%] drawer-exit overflow-hidden">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200/80 dark:border-slate-800">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="inspectorBadge" class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-100 dark:bg-teal-500/20 text-teal-800 dark:text-teal-300 shrink-0">Wilayah</span>
+        <h2 id="inspectorTitle" class="text-sm font-bold text-slate-900 dark:text-white truncate">Detail Wilayah</h2>
+      </div>
+      <button id="btnCloseInspector" type="button" aria-label="Tutup panel detail"
+        class="touch-target p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:hover:bg-rose-950/60 dark:hover:text-rose-300 dark:hover:border-rose-800 shadow-sm transition cursor-pointer shrink-0">
+        <i data-lucide="x" aria-hidden="true" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <div id="inspectorBody" class="flex-1 overflow-y-auto thin-scroll p-4 space-y-4"></div>
+  </aside>
+
+  <!-- ==================== FLOATING MAP CONTROLS (BOTTOM RIGHT) ==================== -->
+  <div id="mapControlsRight" class="fixed bottom-5 right-3 z-[420] flex flex-col items-end gap-2 transition-all duration-300">
+    <!-- Layer & Basemap Popover -->
+    <div id="layerPopover" role="dialog" aria-label="Pengaturan Peta Dasar dan Lapisan Data"
+      class="hidden w-64 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/80 rounded-2xl p-3.5 shadow-float dark:shadow-float-dark space-y-3 mb-1">
+      <div>
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Peta Dasar (Basemap)</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-basemap="light" class="basemap-btn px-2.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">Terang Clean</button>
+          <button type="button" data-basemap="dark" class="basemap-btn px-2.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">Gelap Radar</button>
+          <button type="button" data-basemap="satellite" class="basemap-btn px-2.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">Satelit Citra</button>
+          <button type="button" data-basemap="topo" class="basemap-btn px-2.5 py-2 rounded-xl text-xs font-semibold border border-teal-600 bg-teal-50 dark:bg-teal-500/20 text-teal-800 dark:text-teal-300 transition cursor-pointer">Topografi</button>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-200/80 dark:border-slate-800 pt-2.5">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Lapisan Data (Layers)</p>
+        <div class="space-y-2.5">
+          <label class="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm border-2 border-slate-600 dark:border-teal-400" aria-hidden="true"></span>Batas Administrasi Kab/Kota</span>
+            <input id="toggleLayerBoundaries" type="checkbox" checked class="accent-teal-600 w-4 h-4 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm border-2 border-indigo-500" aria-hidden="true"></span>Drill-down Batas Distrik</span>
+            <input id="toggleLayerDistricts" type="checkbox" checked class="accent-teal-600 w-4 h-4 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-teal-500" aria-hidden="true"></span>Cuaca 9 Kabupaten/Kota</span>
+            <input id="toggleLayerCities" type="checkbox" checked class="accent-teal-600 w-4 h-4 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-rose-500" aria-hidden="true"></span>Peringatan Dini Papua</span>
+            <input id="toggleLayerDisasters" type="checkbox" checked class="accent-teal-600 w-4 h-4 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm border border-dashed border-rose-500" aria-hidden="true"></span>Batas Radar Papua (±100 km)</span>
+            <input id="toggleLayerPapuaBox" type="checkbox" class="accent-teal-600 w-4 h-4 rounded cursor-pointer" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Map Action Button Stack -->
+    <div class="flex flex-col gap-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/75 rounded-2xl p-1.5 shadow-float dark:shadow-float-dark">
+      <button id="btnLayers" type="button" aria-label="Pengaturan layer dan peta dasar" aria-expanded="false" aria-controls="layerPopover" title="Layer &amp; Basemap"
+        class="touch-target p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="layers" aria-hidden="true" class="w-4 h-4"></i>
+      </button>
+      <div class="h-px bg-slate-200 dark:bg-slate-700 mx-1" aria-hidden="true"></div>
+      <button id="btnZoomIn" type="button" aria-label="Perbesar peta" title="Perbesar peta"
+        class="touch-target p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="plus" aria-hidden="true" class="w-4 h-4"></i>
+      </button>
+      <button id="btnZoomOut" type="button" aria-label="Perkecil peta" title="Perkecil peta"
+        class="touch-target p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="minus" aria-hidden="true" class="w-4 h-4"></i>
+      </button>
+      <button id="btnResetView" type="button" aria-label="Reset tampilan peta Provinsi Papua" title="Reset tampilan Provinsi Papua"
+        class="touch-target p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="maximize-2" aria-hidden="true" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== LIVE COORDINATES & COMPACT LEGEND ==================== -->
+  <div id="bottomCoordBar" class="fixed bottom-4 left-3 sm:left-[404px] z-[410] hidden md:flex items-center gap-2 pointer-events-none transition-all duration-300">
+    <div class="pointer-events-auto flex items-center gap-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/75 rounded-xl px-3 py-1.5 shadow-sm">
+      <i data-lucide="crosshair" aria-hidden="true" class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400"></i>
+      <span id="liveCoords" class="font-mono text-[11px] font-medium text-slate-700 dark:text-slate-200 tabular-nums">-2.0500, 138.2500</span>
+    </div>
+
+    <div class="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/75 rounded-xl px-3 py-1.5 shadow-sm text-[11px] font-medium text-slate-700 dark:text-slate-200">
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500" aria-hidden="true"></span>Cerah</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-500" aria-hidden="true"></span>Berawan</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-500" aria-hidden="true"></span>Hujan</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-600" aria-hidden="true"></span>Petir</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500" aria-hidden="true"></span>Early Warning</span>
+    </div>
+  </div>
+
+  <!-- ==================== ANALYTICAL CHART DASHBOARD DRAWER ==================== -->
+  <section id="dashboardDrawer" aria-label="Dashboard Analitik Cuaca dan Peringatan Provinsi Papua"
+    class="fixed inset-x-3 bottom-3 z-[520] max-h-[82vh] flex flex-col bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 rounded-2xl shadow-float dark:shadow-float-dark translate-y-[120%] drawer-exit overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-teal-100 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300 flex items-center justify-center" aria-hidden="true">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white leading-tight">Dashboard Analitik Cuaca &amp; Peringatan Provinsi Papua</h2>
+          <p id="dashboardSubtitle" class="text-[11px] text-slate-600 dark:text-slate-300">Menampilkan Seluruh 9 Kabupaten/Kota • Data Real-Time Open-Meteo (WIT)</p>
+        </div>
+      </div>
+
+      <button id="btnCloseDashboard" type="button" aria-label="Tutup dashboard grafik"
+        class="touch-target p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition cursor-pointer">
+        <i data-lucide="chevron-down" aria-hidden="true" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto thin-scroll p-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-6 p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/55 border border-slate-200/70 dark:border-slate-700/60 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <h3 id="barChartTitle" class="text-xs font-bold text-slate-800 dark:text-slate-100">Suhu (°C) &amp; Curah Hujan (mm/jam) — 9 Kab/Kota Papua</h3>
+            <span class="text-[10px] font-mono text-slate-600 dark:text-slate-300 shrink-0">Bar: Hujan | Garis: Suhu</span>
+          </div>
+          <div class="relative h-56 w-full">
+            <canvas id="chartTempRain"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-3 p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/55 border border-slate-200/70 dark:border-slate-700/60 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <h3 class="text-xs font-bold text-slate-800 dark:text-slate-100">Proporsi Kondisi Cuaca</h3>
+            <span class="text-[10px] font-mono text-slate-600 dark:text-slate-300">9 Wilayah</span>
+          </div>
+          <div class="relative h-56 w-full flex items-center justify-center">
+            <canvas id="chartWeatherDist"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-3 p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/55 border border-slate-200/70 dark:border-slate-700/60 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <h3 class="text-xs font-bold text-slate-800 dark:text-slate-100">Peringatan Aktif (≤24j)</h3>
+            <span class="text-[10px] font-mono text-rose-600 dark:text-rose-400 font-semibold">Live API</span>
+          </div>
+          <div class="relative h-56 w-full">
+            <canvas id="chartDisasterBar"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== CUSTOM TOAST CONTAINER ==================== -->
+  <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true" class="fixed top-20 left-1/2 -translate-x-1/2 z-[600] pointer-events-none flex flex-col items-center gap-2 w-[90vw] max-w-md"></div>
+
+  <!-- Leaflet.js & Modul Aplikasi Lokal (Urutan Penting, Path Relatif GitHub Pages) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="./js/data.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

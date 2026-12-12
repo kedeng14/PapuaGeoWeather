@@ -1,0 +1,361 @@
+/* =========================================================================
+   PapuaGeoWeather — Stylesheet Utama & Semantic Design Tokens
+   Tema: Pacific Teal & Emerald (Provinsi Papua • Zona Waktu WIT)
+   Standar: UI/UX Pro Max (Aksesibilitas, Kontras, Sentuhan, Motion, CLS)
+   ========================================================================= */
+
+:root {
+  /* Offset dinamis bar navigasi atas (diperbarui via ResizeObserver di app.js) */
+  --ui-top-offset: 74px;
+
+  /* Semantic Color Tokens — Light Mode */
+  --color-primary: #0d9488;          /* Teal 600 */
+  --color-primary-hover: #0f766e;    /* Teal 700 */
+  --color-accent: #0284c7;           /* Sky 600 */
+  --color-warn: #d97706;             /* Amber 600 */
+  --color-danger: #dc2626;           /* Red 600 */
+  --color-surface: rgba(255, 255, 255, 0.95);
+  --color-surface-subtle: #f8fafc;
+  --color-border: rgba(203, 213, 225, 0.85);
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #475569;
+
+  /* Motion Curves (Enter halus & responsif, Exit lebih cepat) */
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-enter: 280ms;
+  --dur-exit: 180ms;
+
+  /* Safe-area bottom fallback untuk perangkat mobile berponi / gesture bar */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.dark {
+  /* Semantic Color Tokens — Dark Mode (Kontras >= 4.5:1) */
+  --color-primary: #14b8a6;          /* Teal 500 */
+  --color-primary-hover: #2dd4bf;    /* Teal 400 */
+  --color-accent: #38bdf8;           /* Sky 400 */
+  --color-warn: #f59e0b;             /* Amber 500 */
+  --color-danger: #ef4444;           /* Red 500 */
+  --color-surface: rgba(15, 23, 42, 0.95);
+  --color-surface-subtle: #0f172a;
+  --color-border: rgba(51, 65, 85, 0.8);
+  --color-text-primary: #f8fafc;
+  --color-text-secondary: #cbd5e1;
+}
+
+/* =========================================================================
+   Base Layout & Typography Discipline
+   ========================================================================= */
+html,
+body {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+/* Kanvas Peta Penuh */
+#map {
+  height: 100%;
+  width: 100%;
+  z-index: 1;
+  background-color: #dbeafe;
+}
+
+.dark #map {
+  background-color: #0b1120;
+}
+
+/* Penyesuaian Safe Area untuk elemen melayang di bagian bawah layar */
+#leftPanel,
+#inspectorDrawer,
+#dashboardDrawer {
+  bottom: calc(0.75rem + var(--safe-bottom));
+}
+
+#mapControlsRight {
+  bottom: calc(1.25rem + var(--safe-bottom));
+}
+
+#bottomCoordBar {
+  bottom: calc(1rem + var(--safe-bottom));
+}
+
+/* =========================================================================
+   Aksesibilitas Fokus Keyboard (:focus-visible)
+   ========================================================================= */
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.dark button:focus-visible,
+.dark select:focus-visible,
+.dark input:focus-visible,
+.dark a:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+/* =========================================================================
+   Leaflet Overrides: Attribution, Custom Markers & Tooltips
+   ========================================================================= */
+.leaflet-control-attribution {
+  font-family: 'Inter', sans-serif;
+  font-size: 10px !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: #334155 !important;
+  backdrop-filter: blur(6px);
+  border-top-left-radius: 8px;
+  padding: 2px 8px !important;
+}
+
+.dark .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.9) !important;
+  color: #cbd5e1 !important;
+}
+
+.dark .leaflet-control-attribution a {
+  color: #5eead4 !important;
+}
+
+/* Hilangkan kotak putih bawaan DivIcon Leaflet */
+.custom-weather-icon,
+.custom-hazard-icon,
+.custom-district-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+/* Tooltip Peta Provinsi Papua */
+.leaflet-tooltip.papua-tooltip {
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(94, 234, 212, 0.28);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+.leaflet-tooltip-top.papua-tooltip::before {
+  border-top-color: rgba(15, 23, 42, 0.96);
+}
+
+.leaflet-tooltip-bottom.papua-tooltip::before {
+  border-bottom-color: rgba(15, 23, 42, 0.96);
+}
+
+/* Peredupan halus marker Kab/Kota lain saat drill-down Distrik aktif */
+.city-pill-dimmed {
+  opacity: 0.36;
+  transform: scale(0.92);
+  transition: opacity 200ms var(--ease-enter), transform 200ms var(--ease-enter);
+}
+
+.city-pill-dimmed:hover {
+  opacity: 1 !important;
+  transform: scale(1.06) !important;
+  z-index: 999;
+}
+
+/* =========================================================================
+   Custom Scrollbar Tipis
+   ========================================================================= */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.48);
+  border-radius: 9999px;
+}
+
+.dark .thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.58);
+}
+
+/* =========================================================================
+   Transisi Drawer Kontekstual (Hanya transform & opacity agar bebas jank)
+   ========================================================================= */
+.drawer-enter {
+  transition: transform var(--dur-enter) var(--ease-enter), opacity var(--dur-enter) var(--ease-enter);
+  will-change: transform;
+}
+
+.drawer-exit {
+  transition: transform var(--dur-exit) var(--ease-exit), opacity var(--dur-exit) var(--ease-exit);
+  will-change: transform;
+}
+
+/* =========================================================================
+   Skeleton Loader Shimmer (Anti-CLS saat memuat API perdana)
+   ========================================================================= */
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.16) 25%,
+    rgba(148, 163, 184, 0.32) 50%,
+    rgba(148, 163, 184, 0.16) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.dark .skeleton-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(71, 85, 105, 0.3) 25%,
+    rgba(100, 116, 139, 0.48) 50%,
+    rgba(71, 85, 105, 0.3) 75%
+  );
+  background-size: 200% 100%;
+}
+
+/* =========================================================================
+   Animasi Peringatan Dini (Early Warning & Marker Bencana Aktif <= 24 Jam)
+   ========================================================================= */
+@keyframes hazard-pulse-red {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.75);
+  }
+  70% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 18px rgba(220, 38, 38, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
+}
+
+@keyframes hazard-pulse-amber {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.72);
+  }
+  70% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 15px rgba(245, 158, 11, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes siren-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@keyframes border-glow-red {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35), 0 10px 28px -5px rgba(220, 38, 38, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.45), 0 12px 32px -4px rgba(220, 38, 38, 0.42);
+  }
+}
+
+@keyframes border-glow-amber {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.3), 0 10px 28px -5px rgba(217, 119, 6, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.42), 0 12px 32px -4px rgba(217, 119, 6, 0.36);
+  }
+}
+
+.pulse-red {
+  animation: hazard-pulse-red 1.8s infinite;
+}
+
+.pulse-amber {
+  animation: hazard-pulse-amber 2.1s infinite;
+}
+
+.siren-blink {
+  animation: siren-blink 1.05s ease-in-out infinite;
+}
+
+.ew-glow-red {
+  animation: border-glow-red 1.8s ease-in-out infinite;
+}
+
+.ew-glow-amber {
+  animation: border-glow-amber 2.1s ease-in-out infinite;
+}
+
+/* =========================================================================
+   Target Sentuh Minimal 44x44px Khusus Perangkat Layar Sentuh (WCAG / Mobile)
+   ========================================================================= */
+@media (pointer: coarse) {
+  .touch-target {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .touch-chip {
+    min-height: 38px;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+}
+
+/* =========================================================================
+   Hormati Preferensi Pengguna: Reduced Motion
+   ========================================================================= */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .pulse-red,
+  .pulse-amber,
+  .siren-blink,
+  .ew-glow-red,
+  .ew-glow-amber,
+  .skeleton-bar,
+  .animate-spin,
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+  }
+}
