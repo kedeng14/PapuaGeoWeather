@@ -1,7 +1,11 @@
 // =========================================================================
 // PapuaGeoWeather — Modul Satelit Himawari (BMKG INA-SIAM) & Radar Hujan
-// Fitur: Anti-CORS Image Probe, Animasi RainViewer, Dock & Legenda Dinamis
+// Fitur: Anti-CORS Image Probe, Animasi RainViewer, Mode Hemat Tab-Return,
+//        Cek Otomatis 3 Menit, dan Dock + Legenda Dinamis
 // =========================================================================
+
+const RADAR_CHECK_INTERVAL_MS = 3 * 60 * 1000;      // Cek citra baru tiap 3 menit saat tab aktif
+const RADAR_TAB_RETURN_COOLDOWN_MS = 2 * 60 * 1000; // Minimal 2 menit sejak cek terakhir saat kembali ke tab
 
 const radarState = {
   initialized: false,
@@ -14,12 +18,15 @@ const radarState = {
   himawariTimeText: 'Belum dimuat',
   rainHost: 'https://tilecache.rainviewer.com',
   rainFrames: [],
+  rainLatestPastTime: 0,
   rainIndex: 0,
   rainLayer: null,
   rainTimer: null,
   rainTimeText: 'Belum dimuat',
   legendExpanded: true,
-  autoRefreshTimer: null
+  autoRefreshTimer: null,
+  lastCheckedAt: 0,
+  isRefreshing: false
 };
 
 // Cek apakah salah satu overlay awan/hujan sedang menyala
@@ -104,8 +111,13 @@ async function updateHimawariLayer(force = false) {
   if (!radarState.himawariEnabled && !force) return;
   if (!radarState.himawariLayer) return;
 
-  radarState.himawariTimeText = 'Mencari citra terbaru...';
-  syncRadarUI();
+  // Tampilkan indikator loading hanya saat klik manual / pertama kali muat
+  if (force || !radarState.himawariTs) {
+    radarState.himawariTimeText = 'Mencari citra terbaru...';
+    syncRadarUI();
+  }
+
+  radarState.lastCheckedAt = Date.now();
 
   const found = await findLatestHimawariTimestamp();
   if (!found) {
@@ -114,6 +126,7 @@ async function updateHimawariLayer(force = false) {
     return;
   }
 
+  // Muat ulang tile hanya jika timestamp benar-benar berubah atau dipaksa manual
   if (found.ts !== radarState.himawariTs || force) {
     radarState.himawariTs = found.ts;
     const tileUrl = `https://inasiam.bmkg.go.id/api/tilerv3/tiles/himawari:ir_ct:output=shaded:modelrun=${found.ts}:validtime=${found.ts}/{z}/{x}/{y}`;
@@ -164,8 +177,12 @@ function showRainFrame(idx) {
 async function updateRainViewerLayer(force = false) {
   if (!radarState.rainEnabled && !force) return;
 
-  radarState.rainTimeText = 'Memuat radar hujan...';
-  syncRadarUI();
+  if (force || !radarState.rainFrames.length) {
+    radarState.rainTimeText = 'Memuat radar hujan...';
+    syncRadarUI();
+  }
+
+  radarState.lastCheckedAt = Date.now();
 
   try {
     const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
@@ -175,15 +192,26 @@ async function updateRainViewerLayer(force = false) {
     radarState.rainHost = data.host || 'https://tilecache.rainviewer.com';
     const past = (data.radar?.past || []).map((f) => ({ ...f, isNowcast: false }));
     const nowcast = (data.radar?.nowcast || []).map((f) => ({ ...f, isNowcast: true }));
-    radarState.rainFrames = [...past, ...nowcast];
+    const combinedFrames = [...past, ...nowcast];
 
-    if (!radarState.rainFrames.length) {
+    if (!combinedFrames.length) {
+      radarState.rainFrames = [];
+      radarState.rainLatestPastTime = 0;
       radarState.rainTimeText = 'Radar hujan kosong';
       syncRadarUI();
       return;
     }
 
-    const latestPastIdx = past.length > 0 ? past.length - 1 : radarState.rainFrames.length - 1;
+    const latestPastIdx = past.length > 0 ? past.length - 1 : combinedFrames.length - 1;
+    const latestPastTime = combinedFrames[latestPastIdx]?.time || 0;
+
+    // Jika bukan refresh paksa dan frame observasi terbaru belum berubah, jangan reset slider/tile
+    if (!force && radarState.rainFrames.length > 0 && latestPastTime === radarState.rainLatestPastTime) {
+      return;
+    }
+
+    radarState.rainFrames = combinedFrames;
+    radarState.rainLatestPastTime = latestPastTime;
     showRainFrame(latestPastIdx);
   } catch (err) {
     console.warn('RainViewer error:', err);
@@ -219,7 +247,8 @@ function setHimawariEnabled(enabled) {
     if (!map.hasLayer(radarState.himawariLayer)) {
       radarState.himawariLayer.addTo(map);
     }
-    if (!radarState.himawariTs) {
+    const isStale = Date.now() - radarState.lastCheckedAt >= RADAR_CHECK_INTERVAL_MS;
+    if (!radarState.himawariTs || isStale) {
       updateHimawariLayer(true);
     }
   } else {
@@ -240,7 +269,8 @@ function setRainEnabled(enabled) {
     if (radarState.rainLayer && !map.hasLayer(radarState.rainLayer)) {
       radarState.rainLayer.addTo(map);
     }
-    if (!radarState.rainFrames.length) {
+    const isStale = Date.now() - radarState.lastCheckedAt >= RADAR_CHECK_INTERVAL_MS;
+    if (!radarState.rainFrames.length || isStale) {
       updateRainViewerLayer(true);
     }
   } else {
@@ -478,13 +508,21 @@ function syncRadarUI() {
 }
 
 // =========================================================================
-// 6. INISIALISASI & REFRESH MANUAL / OTOMATIS (TIAP 10 MENIT SAAT AKTIF)
+// 6. INISIALISASI, AUTO-CHECK 3 MENIT & MODE HEMAT TAB-RETURN
 // =========================================================================
 async function refreshPapuaRadar(force = false) {
+  if (radarState.isRefreshing && !force) return;
   const tasks = [];
   if (radarState.himawariEnabled) tasks.push(updateHimawariLayer(force));
   if (radarState.rainEnabled) tasks.push(updateRainViewerLayer(force));
-  if (tasks.length) await Promise.all(tasks);
+  if (!tasks.length) return;
+
+  radarState.isRefreshing = true;
+  try {
+    await Promise.all(tasks);
+  } finally {
+    radarState.isRefreshing = false;
+  }
 }
 
 function initPapuaRadar() {
@@ -524,12 +562,23 @@ function initPapuaRadar() {
     setRainOpacity(e.target.value);
   });
 
-  // Auto-update tiap 10 menit HANYA jika salah satu layer sedang aktif
+  // Cek otomatis tiap 3 menit HANYA saat tab aktif, layer menyala, & animasi tidak diputar
   radarState.autoRefreshTimer = setInterval(() => {
     if (!document.hidden && !radarState.rainTimer && isRadarOverlayActive()) {
       refreshPapuaRadar(false);
     }
-  }, 10 * 60 * 1000);
+  }, RADAR_CHECK_INTERVAL_MS);
+
+  // Mode Hemat Tab-Return: otomatis cek citra terbaru saat kembali dari tab lain (min. jeda 2 menit)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (!isRadarOverlayActive() || radarState.rainTimer) return;
+
+    const elapsed = Date.now() - radarState.lastCheckedAt;
+    if (elapsed >= RADAR_TAB_RETURN_COOLDOWN_MS) {
+      refreshPapuaRadar(false);
+    }
+  });
 
   syncRadarUI();
 }
