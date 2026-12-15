@@ -320,7 +320,7 @@ function createRadarDockElement() {
 
   const dock = document.createElement('div');
   dock.id = 'radarFloatingDock';
-  dock.className = 'hidden fixed bottom-12 sm:bottom-11 left-1/2 -translate-x-1/2 z-[1005] w-[calc(100%-24px)] max-w-md rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-700/80 shadow-xl backdrop-blur-md p-2.5 text-slate-800 dark:text-slate-100 space-y-2 transition-all';
+  dock.className = 'hidden fixed bottom-12 sm:bottom-11 left-1/2 -translate-x-1/2 z-[415] w-[calc(100%-24px)] max-w-md rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-700/80 shadow-xl backdrop-blur-md p-2.5 text-slate-800 dark:text-slate-100 space-y-2 transition-all';
 
   dock.innerHTML = `
     <div class="flex items-center justify-between gap-2">
