@@ -176,7 +176,7 @@ function renderBoundariesLayer() {
       };
     },
     onEachFeature: (feature, layer) => {
-      const matchedCity = matchPapuaCityFromProps(feature.properties);
+      const matchedCity = matchPapuaCityFromProps(feature.properties, feature);
       if (!matchedCity) return;
 
       layer.on('mouseover', () => {
