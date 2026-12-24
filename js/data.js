@@ -302,31 +302,102 @@ function extractBoundaryName(props) {
 }
 
 /**
+ * Menghitung batas koordinat (bounding box) dari geometri GeoJSON [lng, lat].
+ * Dipakai sebagai pengaman geografis untuk membedakan Kota Jayapura vs Kab. Jayapura.
+ */
+function getFeatureGeoBounds(geometry) {
+  if (!geometry || !geometry.coordinates) return null;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+
+  const walk = (coords) => {
+    if (!Array.isArray(coords) || coords.length === 0) return;
+    if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      const lng = coords[0];
+      const lat = coords[1];
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      return;
+    }
+    for (let i = 0; i < coords.length; i++) {
+      walk(coords[i]);
+    }
+  };
+
+  walk(geometry.coordinates);
+  if (!isFinite(minLng) || !isFinite(maxLng)) return null;
+  return {
+    minLng,
+    maxLng,
+    minLat,
+    maxLat,
+    centerLng: (minLng + maxLng) / 2,
+    centerLat: (minLat + maxLat) / 2
+  };
+}
+
+/**
  * Mencocokkan fitur poligon TopoJSON/GeoJSON HANYA ke salah satu dari 9 Kab/Kota
  * Provinsi Papua (Induk). Mengembalikan `null` untuk 20 kab/kota provinsi pemekaran
  * (Papua Tengah, Papua Pegunungan, Papua Selatan) agar tidak ikut tergambar.
  */
-function matchPapuaCityFromProps(props) {
+function matchPapuaCityFromProps(props, feature = null) {
   if (!props) return null;
+
+  // 1. Jika sudah ditandai saat pemuatan awal GeoJSON di api.js, langsung kembalikan
+  if (props.__papuaCityId) {
+    return PAPUA_CITIES.find((c) => c.id === props.__papuaCityId) || null;
+  }
+
   const rawName = extractBoundaryName(props).toLowerCase().replace(/\s+/g, ' ').trim();
   if (!rawName) return null;
 
-  const typeHint = String(props.TYPE_2 || props.type || props.tipe || '').toLowerCase();
-  const isKota = /^kota\b/.test(rawName) || typeHint.includes('kota');
+  // Kumpulkan seluruh nilai properti & feature.id untuk deteksi kode/tipe Kota vs Kabupaten
+  const allValuesText = [
+    feature?.id != null ? String(feature.id) : '',
+    ...Object.values(props).map((v) => (v == null ? '' : String(v)))
+  ]
+    .join(' | ')
+    .toLowerCase();
 
   const cleaned = rawName
     .replace(/^kabupaten\s+/i, '')
     .replace(/^kab\.?\s+/i, '')
     .replace(/^kota\s+/i, '')
+    .replace(/\s+kota$/i, '')
     .replace(/^kep\.?\s+/i, 'kepulauan ')
     .replace(/[^a-z\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Pemetaan eksak agar tidak salah cocok (mis. Mamberamo Raya vs Mamberamo Tengah)
+  // Pemetaan khusus Jayapura (Kota Jayapura vs Kab. Jayapura)
   if (cleaned === 'jayapura') {
-    return PAPUA_CITIES.find((c) => c.id === (isKota ? 'kota-jayapura' : 'kab-jayapura')) || null;
+    // Lapis A: Geometri fisik (Kota Jayapura selalu di timur >= 140.45°E)
+    const bounds = getFeatureGeoBounds(feature?.geometry);
+    if (bounds) {
+      const isKotaByGeo = bounds.minLng >= 140.45 && bounds.centerLng >= 140.60;
+      return PAPUA_CITIES.find((c) => c.id === (isKotaByGeo ? 'kota-jayapura' : 'kab-jayapura')) || null;
+    }
+
+    // Lapis B: Kode resmi Kemendagri/BPS (91.71 / 94.71 = Kota, 91.03 / 94.03 = Kab)
+    if (/(?:^|[^\d])(?:91|94)\.?71(?:[^\d]|$)/.test(allValuesText)) {
+      return PAPUA_CITIES.find((c) => c.id === 'kota-jayapura') || null;
+    }
+    if (/(?:^|[^\d])(?:91|94)\.?03(?:[^\d]|$)/.test(allValuesText)) {
+      return PAPUA_CITIES.find((c) => c.id === 'kab-jayapura') || null;
+    }
+
+    // Lapis C: Deteksi teks seluruh properti (Kota / Kotamadya / City / Municipality)
+    const sanitizedText = allValuesText.replace(/kab(?:upaten)?\s*\/\s*kota/g, '');
+    const isKotaByText = /\b(?:kota|kotamadya|kodya|city|municipality)\b/i.test(sanitizedText);
+    return PAPUA_CITIES.find((c) => c.id === (isKotaByText ? 'kota-jayapura' : 'kab-jayapura')) || null;
   }
+
+  // Pemetaan eksak 7 kabupaten lainnya agar tidak salah cocok (mis. Mamberamo Raya vs Tengah)
   if (cleaned === 'keerom') return PAPUA_CITIES.find((c) => c.id === 'kab-keerom') || null;
   if (cleaned === 'sarmi') return PAPUA_CITIES.find((c) => c.id === 'kab-sarmi') || null;
   if (cleaned === 'mamberamo raya') return PAPUA_CITIES.find((c) => c.id === 'kab-mamberamo-raya') || null;
