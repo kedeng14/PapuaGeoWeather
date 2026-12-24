@@ -149,7 +149,7 @@ function renderBoundariesLayer() {
 
   const geoLayer = L.geoJSON(papuaBoundaryGeoJson, {
     style: (feature) => {
-      const matchedCity = matchPapuaCityFromProps(feature.properties);
+      const matchedCity = matchPapuaCityFromProps(feature.properties, feature);
       const isSelected = matchedCity && matchedCity.id === state.selectedCityId;
       const hasDistPoly = isSelected && state.layers.districts && hasLoadedDistrictPolygons(state.selectedCityId);
 
