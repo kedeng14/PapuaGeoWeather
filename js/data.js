@@ -303,16 +303,17 @@ function extractBoundaryName(props) {
 
 /**
  * Menghitung batas koordinat (bounding box) dari geometri GeoJSON [lng, lat].
- * Dipakai sebagai pengaman geografis untuk membedakan Kota Jayapura vs Kab. Jayapura.
+ * Mendukung Polygon, MultiPolygon, dan GeometryCollection untuk membedakan
+ * Kota Jayapura vs Kab. Jayapura secara akurat.
  */
 function getFeatureGeoBounds(geometry) {
-  if (!geometry || !geometry.coordinates) return null;
+  if (!geometry) return null;
   let minLng = Infinity;
   let maxLng = -Infinity;
   let minLat = Infinity;
   let maxLat = -Infinity;
 
-  const walk = (coords) => {
+  const walkCoords = (coords) => {
     if (!Array.isArray(coords) || coords.length === 0) return;
     if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
       const lng = coords[0];
@@ -324,11 +325,20 @@ function getFeatureGeoBounds(geometry) {
       return;
     }
     for (let i = 0; i < coords.length; i++) {
-      walk(coords[i]);
+      walkCoords(coords[i]);
     }
   };
 
-  walk(geometry.coordinates);
+  const walkGeometry = (geom) => {
+    if (!geom) return;
+    if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) {
+      geom.geometries.forEach(walkGeometry);
+    } else if (geom.coordinates) {
+      walkCoords(geom.coordinates);
+    }
+  };
+
+  walkGeometry(geometry);
   if (!isFinite(minLng) || !isFinite(maxLng)) return null;
   return {
     minLng,
@@ -376,10 +386,10 @@ function matchPapuaCityFromProps(props, feature = null) {
 
   // Pemetaan khusus Jayapura (Kota Jayapura vs Kab. Jayapura)
   if (cleaned === 'jayapura') {
-    // Lapis A: Geometri fisik (Kota Jayapura selalu di timur >= 140.45°E)
+    // Lapis A: Geometri fisik (Kota Jayapura seluruhnya di timur > 140.30°E)
     const bounds = getFeatureGeoBounds(feature?.geometry);
     if (bounds) {
-      const isKotaByGeo = bounds.minLng >= 140.45 && bounds.centerLng >= 140.60;
+      const isKotaByGeo = bounds.minLng > 140.30;
       return PAPUA_CITIES.find((c) => c.id === (isKotaByGeo ? 'kota-jayapura' : 'kab-jayapura')) || null;
     }
 
