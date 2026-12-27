@@ -496,6 +496,8 @@ function renderCityMarkersLayer() {
   const isDrilldownActive = Boolean(
     state.selectedCityId && state.layers.districts && districtCacheByCity.has(state.selectedCityId)
   );
+  const zoom = map ? map.getZoom() : PAPUA_ZOOM;
+  const applyJayapuraOffset = zoom <= 9;
 
   getFilteredCities().forEach((city) => {
     const r = getCityReading(city);
@@ -511,15 +513,46 @@ function renderCityMarkersLayer() {
       ? 'border-teal-600 ring-2 ring-teal-500/35'
       : 'border-slate-200/95 dark:border-slate-700';
 
-    const html = `
+    const pillHtml = `
       <div class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white/95 dark:bg-slate-900/95 border ${borderClass} shadow-md text-[11px] font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap cursor-pointer ${isDimmed ? 'city-pill-dimmed' : 'hover:scale-105 transition-transform'}">
         ${getWeatherSvg(r.category, 14)}
         <span class="font-mono font-bold tabular-nums">${r.loaded ? `${r.temp}°` : '..'}</span>
         ${showName ? `<span class="text-[10px] font-semibold text-slate-700 dark:text-slate-200 border-l border-slate-200 dark:border-slate-700 pl-1">${escapeHtml(shortName)}</span>` : ''}
       </div>`;
 
+    const isOffsetLeft = applyJayapuraOffset && showName && city.id === 'kab-jayapura';
+    const isOffsetRightUp = applyJayapuraOffset && showName && city.id === 'kota-jayapura';
+
+    let html = pillHtml;
+    let iconAnchor = [28, 14];
+    let tooltipAnchor = [0, 0];
+
+    if (isOffsetLeft || isOffsetRightUp) {
+      const dotColor = isSelected ? 'bg-teal-600' : 'bg-slate-600 dark:bg-slate-200';
+      const wrapperStyle = isOffsetLeft
+        ? 'left: -6px; top: 0px; transform: translate(-100%, -50%);'
+        : 'left: 6px; top: -10px; transform: translateY(-50%);';
+
+      html = `
+        <div class="relative" style="width:0;height:0;">
+          <span aria-hidden="true" class="pointer-events-none absolute w-1.5 h-1.5 rounded-full ${dotColor} ring-1 ring-white dark:ring-slate-900 shadow-sm" style="left:-3px;top:-3px;"></span>
+          <div class="absolute" style="${wrapperStyle}">
+            ${pillHtml}
+          </div>
+        </div>`;
+
+      iconAnchor = [0, 0];
+      tooltipAnchor = isOffsetLeft ? [-58, -14] : [70, -24];
+    }
+
     const marker = L.marker([city.lat, city.lng], {
-      icon: L.divIcon({ className: 'custom-weather-icon', html, iconSize: [0, 0], iconAnchor: [28, 14] }),
+      icon: L.divIcon({
+        className: 'custom-weather-icon',
+        html,
+        iconSize: [0, 0],
+        iconAnchor,
+        tooltipAnchor
+      }),
       zIndexOffset: isSelected ? 600 : isDimmed ? 40 : 240
     });
 
