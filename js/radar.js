@@ -1,11 +1,17 @@
 // =========================================================================
-// PapuaGeoWeather — Modul Satelit Himawari (BMKG INA-SIAM) & Radar Hujan
-// Fitur: Anti-CORS Image Probe, Animasi RainViewer, Mode Hemat Tab-Return,
-//        Cek Otomatis 3 Menit, dan Dock + Legenda Dinamis
+// PapuaGeoWeather — Modul Satelit Himawari (BMKG INA-SIAM) & Radar Cuaca BMKG
+// Fitur: Jam Server BMKG, Anti-CORS Image Probe, WMS SIDARMA CMAX_dBZ (6 Frame / 1 Jam),
+//        Mode Hemat Tab-Return, Cek Otomatis 3 Menit, & Dock Legenda Dinamis
 // =========================================================================
 
 const RADAR_CHECK_INTERVAL_MS = 3 * 60 * 1000;      // Cek citra baru tiap 3 menit saat tab aktif
 const RADAR_TAB_RETURN_COOLDOWN_MS = 2 * 60 * 1000; // Minimal 2 menit sejak cek terakhir saat kembali ke tab
+const BMKG_TIME_API_URL = 'https://www.bmkg.go.id/api/time';
+const BMKG_RADAR_WMS_URL = 'https://www.bmkg.go.id/cuaca/radar/wms';
+const BMKG_RADAR_FRAME_COUNT = 6;                   // 6 frame x 10 menit = rentang 1 jam terakhir
+
+// BBOX EPSG:3857 area Sentani/Jayapura untuk uji ketersediaan layer WMS BMKG
+const BMKG_RADAR_PROBE_BBOX = '15615167.034322088,-313086.06785608083,15654303.392804097,-273950.10917407166';
 
 const radarState = {
   initialized: false,
@@ -16,9 +22,8 @@ const radarState = {
   himawariLayer: null,
   himawariTs: '',
   himawariTimeText: 'Belum dimuat',
-  rainHost: 'https://tilecache.rainviewer.com',
   rainFrames: [],
-  rainLatestPastTime: 0,
+  rainLatestTs: '',
   rainIndex: 0,
   rainLayer: null,
   rainTimer: null,
@@ -46,17 +51,41 @@ function formatRadarWit(dateObj) {
   }) + ' WIT';
 }
 
+function formatUtcTimestamp10Min(dateObj) {
+  const yyyy = dateObj.getUTCFullYear();
+  const mm = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dateObj.getUTCDate()).padStart(2, '0');
+  const hh = String(dateObj.getUTCHours()).padStart(2, '0');
+  const min = String(dateObj.getUTCMinutes()).padStart(2, '0');
+  return `${yyyy}${mm}${dd}${hh}${min}`;
+}
+
 function notifyMapPolygonRefresh() {
   if (typeof renderBoundariesLayer === 'function') renderBoundariesLayer();
   if (typeof renderDistrictPolygonsLayer === 'function') renderDistrictPolygonsLayer();
 }
 
-// =========================================================================
-// 1. SATELIT HIMAWARI (BMKG INA-SIAM) — ANTI-CORS IMAGE PROBE
-// =========================================================================
-function probeHimawariTile(url, timeoutMs = 4500) {
+// Ambil waktu UTC resmi dari server BMKG agar kebal terhadap jam perangkat yang meleset
+async function getBmkgServerNowMs() {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(BMKG_TIME_API_URL, { signal: controller.signal, cache: 'no-store' });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const ms = data?.time ? new Date(data.time).getTime() : NaN;
+    if (!Number.isNaN(ms)) return ms;
+  } catch (err) {
+    // Fallback ke jam browser lokal
+  }
+  return Date.now();
+}
+
+function probeTileImage(url, timeoutMs = 4500) {
   return new Promise((resolve) => {
     const img = new Image();
+    img.referrerPolicy = 'no-referrer';
     let settled = false;
     const finish = (ok) => {
       if (settled) return;
@@ -73,20 +102,16 @@ function probeHimawariTile(url, timeoutMs = 4500) {
   });
 }
 
-async function findLatestHimawariTimestamp() {
-  const nowMs = Date.now();
+// =========================================================================
+// 1. SATELIT HIMAWARI (BMKG INA-SIAM) — ANTI-CORS IMAGE PROBE
+// =========================================================================
+async function findLatestHimawariTimestamp(nowMs) {
   const candidates = [];
 
   for (let backMin = 0; backMin <= 120; backMin += 10) {
     const d = new Date(nowMs - backMin * 60000);
     d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 10) * 10, 0, 0);
-
-    const yyyy = d.getUTCFullYear();
-    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const dd = String(d.getUTCDate()).padStart(2, '0');
-    const hh = String(d.getUTCHours()).padStart(2, '0');
-    const min = String(d.getUTCMinutes()).padStart(2, '0');
-    const ts = `${yyyy}${mm}${dd}${hh}${min}`;
+    const ts = formatUtcTimestamp10Min(d);
 
     candidates.push({
       ts,
@@ -95,10 +120,9 @@ async function findLatestHimawariTimestamp() {
     });
   }
 
-  // Uji 3 kandidat sekaligus agar cepat menemukan citra paling mutakhir
   for (let i = 0; i < candidates.length; i += 3) {
     const batch = candidates.slice(i, i + 3);
-    const results = await Promise.all(batch.map((c) => probeHimawariTile(c.testUrl)));
+    const results = await Promise.all(batch.map((c) => probeTileImage(c.testUrl)));
     const okIdx = results.findIndex(Boolean);
     if (okIdx !== -1) {
       return batch[okIdx];
@@ -107,26 +131,25 @@ async function findLatestHimawariTimestamp() {
   return null;
 }
 
-async function updateHimawariLayer(force = false) {
+async function updateHimawariLayer(force = false, serverNowMs = null) {
   if (!radarState.himawariEnabled && !force) return;
   if (!radarState.himawariLayer) return;
 
-  // Tampilkan indikator loading hanya saat klik manual / pertama kali muat
   if (force || !radarState.himawariTs) {
     radarState.himawariTimeText = 'Mencari citra terbaru...';
     syncRadarUI();
   }
 
   radarState.lastCheckedAt = Date.now();
+  const baseNowMs = serverNowMs ?? await getBmkgServerNowMs();
 
-  const found = await findLatestHimawariTimestamp();
+  const found = await findLatestHimawariTimestamp(baseNowMs);
   if (!found) {
     radarState.himawariTimeText = 'Citra BMKG belum tersedia';
     syncRadarUI();
     return;
   }
 
-  // Muat ulang tile hanya jika timestamp benar-benar berubah atau dipaksa manual
   if (found.ts !== radarState.himawariTs || force) {
     radarState.himawariTs = found.ts;
     const tileUrl = `https://inasiam.bmkg.go.id/api/tilerv3/tiles/himawari:ir_ct:output=shaded:modelrun=${found.ts}:validtime=${found.ts}/{z}/{x}/{y}`;
@@ -138,8 +161,40 @@ async function updateHimawariLayer(force = false) {
 }
 
 // =========================================================================
-// 2. RADAR HUJAN (RAINVIEWER) + ANIMASI PLAY/PAUSE
+// 2. RADAR CUACA BMKG (SIDARMA WMS CMAX_dBZ) + ANIMASI 1 JAM (6 FRAME)
 // =========================================================================
+function buildBmkgRadarProbeUrl(layerName) {
+  return `${BMKG_RADAR_WMS_URL}?service=WMS&request=GetMap&layers=${encodeURIComponent(layerName)}&styles=CMAX_dBZ&format=image%2Fpng&transparent=true&version=1.1.1&width=256&height=256&srs=EPSG%3A3857&bbox=${BMKG_RADAR_PROBE_BBOX}`;
+}
+
+async function findLatestBmkgRadarTimestamp(nowMs) {
+  const candidates = [];
+
+  for (let backMin = 0; backMin <= 120; backMin += 10) {
+    const d = new Date(nowMs - backMin * 60000);
+    d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 10) * 10, 0, 0);
+    const ts = formatUtcTimestamp10Min(d);
+    const layerName = `sidarma_mosaic_cmax:Indonesia_${ts}`;
+
+    candidates.push({
+      ts,
+      dateObj: d,
+      layerName,
+      testUrl: buildBmkgRadarProbeUrl(layerName)
+    });
+  }
+
+  for (let i = 0; i < candidates.length; i += 3) {
+    const batch = candidates.slice(i, i + 3);
+    const results = await Promise.all(batch.map((c) => probeTileImage(c.testUrl, 5000)));
+    const okIdx = results.findIndex(Boolean);
+    if (okIdx !== -1) {
+      return batch[okIdx];
+    }
+  }
+  return null;
+}
+
 function stopRainAnimation() {
   if (radarState.rainTimer) {
     clearInterval(radarState.rainTimer);
@@ -152,72 +207,70 @@ function showRainFrame(idx) {
   if (!radarState.rainFrames.length || typeof map === 'undefined' || !map) return;
   radarState.rainIndex = (idx + radarState.rainFrames.length) % radarState.rainFrames.length;
   const frame = radarState.rainFrames[radarState.rainIndex];
-  const tileUrl = `${radarState.rainHost}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`;
 
   if (!radarState.rainLayer) {
-    radarState.rainLayer = L.tileLayer(tileUrl, {
+    radarState.rainLayer = L.tileLayer.wms(BMKG_RADAR_WMS_URL, {
+      layers: frame.layerName,
+      styles: 'CMAX_dBZ',
+      format: 'image/png',
+      transparent: true,
+      version: '1.1.1',
       pane: 'hujanPane',
       opacity: radarState.rainOpacity,
-      maxNativeZoom: 7,
-      attribution: 'Radar Hujan: RainViewer'
+      attribution: 'Radar Cuaca: BMKG (SIDARMA)'
     });
     if (radarState.rainEnabled) radarState.rainLayer.addTo(map);
   } else {
-    radarState.rainLayer.setUrl(tileUrl);
+    radarState.rainLayer.setParams({ layers: frame.layerName }, false);
     if (radarState.rainEnabled && !map.hasLayer(radarState.rainLayer)) {
       radarState.rainLayer.addTo(map);
     }
   }
 
-  const d = new Date(frame.time * 1000);
-  radarState.rainTimeText = formatRadarWit(d) + (frame.isNowcast ? ' (Prediksi)' : '');
+  radarState.rainTimeText = formatRadarWit(frame.dateObj);
   syncRadarUI();
 }
 
-async function updateRainViewerLayer(force = false) {
+async function updateBmkgRadarLayer(force = false, serverNowMs = null) {
   if (!radarState.rainEnabled && !force) return;
 
   if (force || !radarState.rainFrames.length) {
-    radarState.rainTimeText = 'Memuat radar hujan...';
+    radarState.rainTimeText = 'Memuat radar BMKG...';
     syncRadarUI();
   }
 
   radarState.lastCheckedAt = Date.now();
+  const baseNowMs = serverNowMs ?? await getBmkgServerNowMs();
 
-  try {
-    const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-
-    radarState.rainHost = data.host || 'https://tilecache.rainviewer.com';
-    const past = (data.radar?.past || []).map((f) => ({ ...f, isNowcast: false }));
-    const nowcast = (data.radar?.nowcast || []).map((f) => ({ ...f, isNowcast: true }));
-    const combinedFrames = [...past, ...nowcast];
-
-    if (!combinedFrames.length) {
-      radarState.rainFrames = [];
-      radarState.rainLatestPastTime = 0;
-      radarState.rainTimeText = 'Radar hujan kosong';
-      syncRadarUI();
-      return;
-    }
-
-    const latestPastIdx = past.length > 0 ? past.length - 1 : combinedFrames.length - 1;
-    const latestPastTime = combinedFrames[latestPastIdx]?.time || 0;
-
-    // Jika bukan refresh paksa dan frame observasi terbaru belum berubah, jangan reset slider/tile
-    if (!force && radarState.rainFrames.length > 0 && latestPastTime === radarState.rainLatestPastTime) {
-      return;
-    }
-
-    radarState.rainFrames = combinedFrames;
-    radarState.rainLatestPastTime = latestPastTime;
-    showRainFrame(latestPastIdx);
-  } catch (err) {
-    console.warn('RainViewer error:', err);
-    radarState.rainTimeText = 'Gagal memuat RainViewer';
+  const latest = await findLatestBmkgRadarTimestamp(baseNowMs);
+  if (!latest) {
+    radarState.rainFrames = [];
+    radarState.rainLatestTs = '';
+    radarState.rainTimeText = 'Radar BMKG belum tersedia';
     syncRadarUI();
+    return;
   }
+
+  // Jika bukan refresh paksa dan timestamp terbaru belum berubah, biarkan posisi slider/tile tetap
+  if (!force && radarState.rainFrames.length > 0 && latest.ts === radarState.rainLatestTs) {
+    return;
+  }
+
+  // Susun 6 frame berurutan dari 50 menit lalu hingga citra terbaru (rentang 1 jam)
+  const frames = [];
+  for (let i = BMKG_RADAR_FRAME_COUNT - 1; i >= 0; i--) {
+    const d = new Date(latest.dateObj.getTime() - i * 10 * 60000);
+    const ts = formatUtcTimestamp10Min(d);
+    frames.push({
+      ts,
+      dateObj: d,
+      layerName: `sidarma_mosaic_cmax:Indonesia_${ts}`
+    });
+  }
+
+  radarState.rainFrames = frames;
+  radarState.rainLatestTs = latest.ts;
+  showRainFrame(frames.length - 1);
 }
 
 function toggleRainPlay() {
@@ -231,7 +284,7 @@ function toggleRainPlay() {
   } else {
     radarState.rainTimer = setInterval(() => {
       showRainFrame(radarState.rainIndex + 1);
-    }, 750);
+    }, 900);
     syncRadarUI();
   }
 }
@@ -271,7 +324,7 @@ function setRainEnabled(enabled) {
     }
     const isStale = Date.now() - radarState.lastCheckedAt >= RADAR_CHECK_INTERVAL_MS;
     if (!radarState.rainFrames.length || isStale) {
-      updateRainViewerLayer(true);
+      updateBmkgRadarLayer(true);
     }
   } else {
     stopRainAnimation();
@@ -289,13 +342,13 @@ function toggleQuickRadarShortcut() {
     setHimawariEnabled(false);
     setRainEnabled(false);
     if (typeof showToast === 'function') {
-      showToast('Lapisan Satelit Himawari & Radar Hujan dimatikan.', 'info');
+      showToast('Lapisan Satelit Himawari & Radar Hujan BMKG dimatikan.', 'info');
     }
   } else {
     setHimawariEnabled(true);
     setRainEnabled(true);
     if (typeof showToast === 'function') {
-      showToast('Satelit Himawari (BMKG) & Radar Hujan aktif.', 'info');
+      showToast('Satelit Himawari & Radar Hujan BMKG (SIDARMA) aktif.', 'info');
     }
   }
 }
@@ -331,7 +384,7 @@ function createRadarDockElement() {
         </button>
         <button id="dockBtnRain" type="button"
           class="px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer">
-          Radar Hujan
+          Radar BMKG
         </button>
       </div>
       <div class="flex items-center gap-1 shrink-0">
@@ -346,10 +399,10 @@ function createRadarDockElement() {
       </div>
     </div>
 
-    <!-- Bar Animasi RainViewer (hanya tampil saat Radar Hujan aktif) -->
+    <!-- Bar Animasi Radar Cuaca BMKG (6 Frame / 1 Jam Terakhir) -->
     <div id="dockRainControls" class="hidden pt-1.5 border-t border-slate-200/80 dark:border-slate-700/70 space-y-1">
       <div class="flex items-center justify-between text-[10px]">
-        <span class="font-semibold text-sky-700 dark:text-sky-300">Radar Hujan</span>
+        <span class="font-semibold text-sky-700 dark:text-sky-300">Radar Hujan BMKG (1 Jam)</span>
         <span id="dockRainTimeText" class="font-mono text-slate-600 dark:text-slate-300">Memuat...</span>
       </div>
       <div class="flex items-center gap-1.5">
@@ -359,7 +412,7 @@ function createRadarDockElement() {
           class="w-7 h-7 rounded-lg bg-teal-600 hover:bg-teal-700 text-white flex items-center justify-center text-[11px] font-bold cursor-pointer">▶</button>
         <button id="dockBtnNext" type="button" aria-label="Frame berikutnya"
           class="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-xs font-bold cursor-pointer">›</button>
-        <input id="dockRainSlider" type="range" min="0" max="0" value="0" aria-label="Linimasa Radar Hujan"
+        <input id="dockRainSlider" type="range" min="0" max="0" value="0" aria-label="Linimasa Radar Hujan BMKG"
           class="flex-1 accent-teal-600 cursor-pointer" />
       </div>
     </div>
@@ -370,22 +423,27 @@ function createRadarDockElement() {
       <span id="dockHimawariTimeText" class="font-mono text-slate-600 dark:text-slate-300">Mencari...</span>
     </div>
 
-    <!-- Legenda Warna Ringkas -->
-    <div id="dockLegendSection" class="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/70 grid grid-cols-1 sm:grid-cols-2 gap-2">
-      <div id="dockLegendHimawari" class="space-y-1">
-        <div class="flex items-center justify-between text-[9.5px] font-semibold text-slate-600 dark:text-slate-300">
-          <span>Puncak Awan (IR)</span>
-          <span class="font-mono">-60°C → 21°C</span>
+    <!-- Legenda Warna Ringkas (Sesuai Skala Resmi BMKG) -->
+    <div id="dockLegendSection" class="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/70 space-y-1.5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div id="dockLegendHimawari" class="space-y-1">
+          <div class="flex items-center justify-between text-[9.5px] font-semibold text-slate-600 dark:text-slate-300">
+            <span>Puncak Awan (IR)</span>
+            <span class="font-mono">-60°C → 21°C</span>
+          </div>
+          <div class="h-2 rounded-full" style="background: linear-gradient(to right, #5b0e7d, #d90429, #f77f00, #fcbf49, #2ec4b6, #64748b);"></div>
         </div>
-        <div class="h-2 rounded-full" style="background: linear-gradient(to right, #5b0e7d, #d90429, #f77f00, #fcbf49, #2ec4b6, #64748b);"></div>
-      </div>
-      <div id="dockLegendRain" class="space-y-1">
-        <div class="flex items-center justify-between text-[9.5px] font-semibold text-slate-600 dark:text-slate-300">
-          <span>Intensitas Hujan</span>
-          <span>Ringan → Badai</span>
+        <div id="dockLegendRain" class="space-y-1">
+          <div class="flex items-center justify-between text-[9.5px] font-semibold text-slate-600 dark:text-slate-300">
+            <span>Hujan (CMAX dBZ)</span>
+            <span>S. Ringan → S. Lebat</span>
+          </div>
+          <div class="h-2 rounded-full" style="background: linear-gradient(to right, #38bdf8, #22c55e, #facc15, #f97316, #dc2626, #a21caf);"></div>
         </div>
-        <div class="h-2 rounded-full" style="background: linear-gradient(to right, #d6d3c9, #38bdf8, #0284c7, #1d4ed8, #facc15, #ef4444);"></div>
       </div>
+      <p class="text-[9px] text-slate-500 dark:text-slate-400 text-right leading-none">
+        Sumber Citra Satelit &amp; Radar: <strong>BMKG (INA-SIAM &amp; SIDARMA)</strong>
+      </p>
     </div>
   `;
 
@@ -512,14 +570,15 @@ function syncRadarUI() {
 // =========================================================================
 async function refreshPapuaRadar(force = false) {
   if (radarState.isRefreshing && !force) return;
-  const tasks = [];
-  if (radarState.himawariEnabled) tasks.push(updateHimawariLayer(force));
-  if (radarState.rainEnabled) tasks.push(updateRainViewerLayer(force));
-  if (!tasks.length) return;
+  if (!radarState.himawariEnabled && !radarState.rainEnabled) return;
 
   radarState.isRefreshing = true;
   try {
-    await Promise.all(tasks);
+    const serverNowMs = await getBmkgServerNowMs();
+    const tasks = [];
+    if (radarState.himawariEnabled) tasks.push(updateHimawariLayer(force, serverNowMs));
+    if (radarState.rainEnabled) tasks.push(updateBmkgRadarLayer(force, serverNowMs));
+    if (tasks.length) await Promise.all(tasks);
   } finally {
     radarState.isRefreshing = false;
   }
